@@ -47,6 +47,9 @@ ENTITY_CATEGORY_MAPPING = {
 
 TRANSLATION_KEY_MAPPING = {
     "DIMMER": "dimmer",
+    "SPEAKER_PATTERN": "speaker_pattern",
+    "zone_AURO_3D_LISTENING_MODE": "zone_auro_3d_listening_mode",
+    "zone_AURO_MATIC_PRESET": "zone_auro_matic_preset",
     "zone_SLEEP": "zone_sleep",
     "zone_TONE_CONTROL_mode": "zone_tone_control_mode",
     "zone_SURR_DECODER_TYPE": "zone_surr_decoder_type",
