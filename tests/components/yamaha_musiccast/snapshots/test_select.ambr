@@ -1,0 +1,61 @@
+# serializer version: 1
+# name: test_entities[select.main_speaker_pattern-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SelectEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        'pattern_1',
+        'pattern_2',
+      ]),
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('yamaha_musiccast', '1234567890')]>,
+    'disabled_by': None,
+    'domain': 'select',
+    'entity_category': <EntityCategory.CONFIG: 'config'>,
+    'entity_id': 'select.main_speaker_pattern',
+    'has_entity_name': False,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Speaker Pattern',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': '',
+    'original_name': 'Speaker Pattern',
+    'platform': 'yamaha_musiccast',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': 0,
+    'translation_key': 'speaker_pattern',
+    'unique_id': '1234567890_SPEAKER_PATTERN',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_entities[select.main_speaker_pattern-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Main Speaker Pattern',
+      <EntityStateAttribute.ICON: 'icon'>: '',
+      <SelectEntityCapabilityAttribute.OPTIONS: 'options'>: list([
+        'pattern_1',
+        'pattern_2',
+      ]),
+    }),
+    'context': <ANY>,
+    'entity_id': 'select.main_speaker_pattern',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': 'pattern_2',
+  })
+# ---

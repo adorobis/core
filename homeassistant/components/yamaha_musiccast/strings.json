@@ -104,6 +104,14 @@
           "auto": "[%key:common::state::auto%]"
         }
       },
+      "speaker_pattern": {
+        "state": {
+          "pattern_1": "Pattern 1",
+          "pattern_2": "Pattern 2",
+          "pattern_3": "Pattern 3",
+          "pattern_4": "Pattern 4"
+        }
+      },
       "zone_equalizer_mode": {
         "state": {
           "auto": "[%key:common::state::auto%]",
