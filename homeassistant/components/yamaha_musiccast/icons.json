@@ -1,0 +1,9 @@
+{
+  "entity": {
+    "button": {
+      "cd_tray": {
+        "default": "mdi:eject"
+      }
+    }
+  }
+}

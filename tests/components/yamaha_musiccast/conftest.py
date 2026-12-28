@@ -192,6 +192,7 @@ def mock_musiccast_device() -> Generator[MagicMock]:
     device.cd_stop = AsyncMock()
     device.cd_previous_track = AsyncMock()
     device.cd_next_track = AsyncMock()
+    device.cd_toggle_tray = AsyncMock()
     device.turn_on = AsyncMock()
     device.play_list_media = AsyncMock()
     device.recall_netusb_preset = AsyncMock()

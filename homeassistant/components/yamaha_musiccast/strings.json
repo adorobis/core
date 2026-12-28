@@ -36,6 +36,11 @@
     }
   },
   "entity": {
+    "button": {
+      "cd_tray": {
+        "name": "Open/close CD tray"
+      }
+    },
     "media_player": {
       "zone": {
         "state_attributes": {
