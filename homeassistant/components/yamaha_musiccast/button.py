@@ -7,7 +7,12 @@ from typing import override
 from aiomusiccast.features import DeviceFeature
 from aiomusiccast.musiccast_device import MusicCastDevice
 
-from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
+from homeassistant.components.button import (
+    ButtonDeviceClass,
+    ButtonEntity,
+    ButtonEntityDescription,
+)
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -26,6 +31,21 @@ class MusicCastButtonEntityDescription(ButtonEntityDescription):
 
 
 BUTTONS = (
+    MusicCastButtonEntityDescription(
+        key="restart",
+        device_class=ButtonDeviceClass.RESTART,
+        entity_category=EntityCategory.CONFIG,
+        feature=DeviceFeature.SYSTEM_REBOOT,
+        press_fn=lambda device: device.reboot(),
+    ),
+    MusicCastButtonEntityDescription(
+        key="restart_network_module",
+        translation_key="restart_network_module",
+        device_class=ButtonDeviceClass.RESTART,
+        entity_category=EntityCategory.CONFIG,
+        feature=DeviceFeature.NETWORK_REBOOT,
+        press_fn=lambda device: device.reboot_network_module(),
+    ),
     MusicCastButtonEntityDescription(
         key="cd_tray",
         translation_key="cd_tray",

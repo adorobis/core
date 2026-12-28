@@ -26,7 +26,9 @@ async def _setup(hass: HomeAssistant, config_entry: MockConfigEntry) -> None:
 @pytest.fixture
 def button_device(mock_musiccast_device: MagicMock) -> MagicMock:
     """Give the device all features that have a button."""
-    mock_musiccast_device.features |= DeviceFeature.CD
+    mock_musiccast_device.features |= (
+        DeviceFeature.SYSTEM_REBOOT | DeviceFeature.NETWORK_REBOOT | DeviceFeature.CD
+    )
     return mock_musiccast_device
 
 
@@ -60,6 +62,8 @@ async def test_no_buttons_without_features(
 @pytest.mark.parametrize(
     ("entity_id", "method"),
     [
+        ("button.main_restart", "reboot"),
+        ("button.main_restart_network_module", "reboot_network_module"),
         ("button.main_open_close_cd_tray", "cd_toggle_tray"),
     ],
 )

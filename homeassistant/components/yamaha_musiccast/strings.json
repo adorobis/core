@@ -39,6 +39,9 @@
     "button": {
       "cd_tray": {
         "name": "Open/close CD tray"
+      },
+      "restart_network_module": {
+        "name": "Restart network module"
       }
     },
     "media_player": {
