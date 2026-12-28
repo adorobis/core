@@ -318,10 +318,16 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
             parts = media_id.split(":")
 
             if parts[0] == "list":
-                if (index := parts[3]) == "-1":
-                    index = "0"
-
-                await self.coordinator.musiccast.play_list_media(index, self._zone_id)
+                try:
+                    await MusicCastMediaContent.play_list_entry(
+                        self.coordinator.musiccast, self._zone_id, media_id
+                    )
+                except ValueError as err:
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="list_entry_not_playable",
+                        translation_placeholders={"media_content_id": media_id},
+                    ) from err
                 return
 
             if parts[0] == "presets":

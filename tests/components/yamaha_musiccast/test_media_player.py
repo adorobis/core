@@ -342,7 +342,43 @@ async def test_play_browsed_entry(
 
     await _play(hass, entity_id, entry["media_content_id"])
 
-    mock_musiccast_device.play_list_media.assert_awaited_once_with("5", DEFAULT_ZONE)
+    mock_musiccast_device.play_list_media.assert_awaited_once_with(5, DEFAULT_ZONE)
+
+
+async def test_play_browsed_entry_after_list_moved(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    entity_id: str,
+    mock_musiccast_device: MagicMock,
+) -> None:
+    """Test the browsed entry plays after another client opened another list."""
+    response = await _browse(hass_ws_client, entity_id, "input:net_radio")
+    folder = response["result"]["children"][0]
+    response = await _browse(hass_ws_client, entity_id, folder["media_content_id"])
+    entry = response["result"]["children"][5]
+    assert entry["title"] == "Station 5"
+    menu = mock_musiccast_device.list_menu
+    menu.path = ["1", "0"]
+    paths = []
+    mock_musiccast_device.play_list_media.side_effect = lambda *_: paths.append(
+        list(menu.path)
+    )
+
+    await _play(hass, entity_id, entry["media_content_id"])
+
+    mock_musiccast_device.play_list_media.assert_awaited_once_with(5, DEFAULT_ZONE)
+    assert paths == [["0"]]
+
+
+async def test_play_list_page(
+    hass: HomeAssistant, entity_id: str, mock_musiccast_device: MagicMock
+) -> None:
+    """Test a page of a list is refused, as it isn't an entry."""
+    with pytest.raises(HomeAssistantError) as exc_info:
+        await _play(hass, entity_id, "list:net_radio:1:<>24:0")
+
+    assert exc_info.value.translation_key == "list_entry_not_playable"
+    mock_musiccast_device.play_list_media.assert_not_awaited()
 
 
 async def test_play_preset(

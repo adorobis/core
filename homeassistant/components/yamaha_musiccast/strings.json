@@ -165,5 +165,10 @@
         }
       }
     }
+  },
+  "exceptions": {
+    "list_entry_not_playable": {
+      "message": "The media library entry {media_content_id} can't be played."
+    }
   }
 }
