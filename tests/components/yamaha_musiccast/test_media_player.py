@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
+from aiomusiccast.features import DeviceFeature
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, snapshot_platform
 from pytest_homeassistant.typing import WebSocketGenerator
@@ -10,6 +11,7 @@ from syrupy.assertion import SnapshotAssertion
 from homeassistant.components.media_player import (
     DOMAIN as MEDIA_PLAYER_DOMAIN,
     MediaClass,
+    MediaPlayerEnqueue,
     MediaPlayerService,
     MediaPlayerServiceArgument,
     MediaType,
@@ -17,7 +19,11 @@ from homeassistant.components.media_player import (
 from homeassistant.components.yamaha_musiccast.const import DEFAULT_ZONE, DOMAIN
 from homeassistant.const import Platform, TargetKey
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceNotSupported,
+    ServiceValidationError,
+)
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
@@ -86,7 +92,12 @@ async def _browse(
     return await client.receive_json()
 
 
-async def _play(hass: HomeAssistant, entity_id: str, content_id: str) -> None:
+async def _play(
+    hass: HomeAssistant,
+    entity_id: str,
+    content_id: str,
+    **data: MediaPlayerEnqueue,
+) -> None:
     """Play media through the media player service."""
     await hass.services.async_call(
         MEDIA_PLAYER_DOMAIN,
@@ -95,6 +106,7 @@ async def _play(hass: HomeAssistant, entity_id: str, content_id: str) -> None:
             TargetKey.ENTITY_ID: entity_id,
             MediaPlayerServiceArgument.MEDIA_CONTENT_ID: content_id,
             MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.MUSIC,
+            **data,
         },
         blocking=True,
     )
@@ -466,3 +478,97 @@ async def test_play_unsupported_media(
     mock_musiccast_device.play_list_media.assert_not_awaited()
     mock_musiccast_device.recall_netusb_preset.assert_not_awaited()
     mock_musiccast_device.play_url_media.assert_not_awaited()
+
+
+@pytest.fixture
+def play_queue(mock_musiccast_device: MagicMock) -> None:
+    """Give the device a play queue."""
+    mock_musiccast_device.features |= DeviceFeature.PLAY_QUEUE
+
+
+@pytest.mark.usefixtures("play_queue")
+@pytest.mark.parametrize(
+    ("enqueue", "mode"),
+    [
+        (MediaPlayerEnqueue.ADD, "add_to_queue"),
+        (MediaPlayerEnqueue.NEXT, "play_next"),
+        (MediaPlayerEnqueue.PLAY, "play_now"),
+    ],
+)
+async def test_enqueue(
+    hass: HomeAssistant,
+    entity_id: str,
+    mock_musiccast_device: MagicMock,
+    enqueue: MediaPlayerEnqueue,
+    mode: str,
+) -> None:
+    """Test adding an entry of the media library to the play queue."""
+    await _play(hass, entity_id, "list:net_radio:2:5:0.5", enqueue=enqueue)
+
+    mock_musiccast_device.enqueue_list_media.assert_awaited_once_with(
+        5, DEFAULT_ZONE, mode
+    )
+    mock_musiccast_device.play_list_media.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("play_queue")
+async def test_enqueue_replace(
+    hass: HomeAssistant, entity_id: str, mock_musiccast_device: MagicMock
+) -> None:
+    """Test replacing the queue plays the entry, like without a queue option."""
+    await _play(
+        hass,
+        entity_id,
+        "list:net_radio:2:5:0.5",
+        enqueue=MediaPlayerEnqueue.REPLACE,
+    )
+
+    mock_musiccast_device.play_list_media.assert_awaited_once_with(5, DEFAULT_ZONE)
+    mock_musiccast_device.enqueue_list_media.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("play_queue")
+async def test_enqueue_not_supported(
+    hass: HomeAssistant, entity_id: str, mock_musiccast_device: MagicMock
+) -> None:
+    """Test media the device can't add to its queue is refused."""
+    with pytest.raises(ServiceValidationError) as exc_info:
+        await _play(
+            hass,
+            entity_id,
+            "https://example.com/stream.mp3",
+            enqueue=MediaPlayerEnqueue.ADD,
+        )
+
+    assert exc_info.value.translation_key == "enqueue_not_supported"
+    mock_musiccast_device.play_url_media.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("play_queue")
+async def test_clear_playlist(
+    hass: HomeAssistant, entity_id: str, mock_musiccast_device: MagicMock
+) -> None:
+    """Test clearing the play queue."""
+    await hass.services.async_call(
+        MEDIA_PLAYER_DOMAIN,
+        MediaPlayerService.CLEAR_PLAYLIST,
+        {TargetKey.ENTITY_ID: entity_id},
+        blocking=True,
+    )
+
+    mock_musiccast_device.clear_play_queue.assert_awaited_once_with()
+
+
+async def test_clear_playlist_without_queue(
+    hass: HomeAssistant, entity_id: str, mock_musiccast_device: MagicMock
+) -> None:
+    """Test a device without a play queue doesn't offer clearing it."""
+    with pytest.raises(ServiceNotSupported):
+        await hass.services.async_call(
+            MEDIA_PLAYER_DOMAIN,
+            MediaPlayerService.CLEAR_PLAYLIST,
+            {TargetKey.ENTITY_ID: entity_id},
+            blocking=True,
+        )
+
+    mock_musiccast_device.clear_play_queue.assert_not_awaited()

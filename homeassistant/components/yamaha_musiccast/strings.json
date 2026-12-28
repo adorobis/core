@@ -167,6 +167,9 @@
     }
   },
   "exceptions": {
+    "enqueue_not_supported": {
+      "message": "Only entries of the device's media library can be added to its play queue."
+    },
     "list_entry_not_playable": {
       "message": "The media library entry {media_content_id} can't be played."
     }

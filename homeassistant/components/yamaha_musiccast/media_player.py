@@ -5,22 +5,24 @@ import logging
 from typing import Any, override
 
 from aiomusiccast import MusicCastGroupException, MusicCastMediaContent
-from aiomusiccast.features import ZoneFeature
+from aiomusiccast.features import DeviceFeature, ZoneFeature
 
 from homeassistant.components import media_source
 from homeassistant.components.media_player import (
     BrowseError,
     BrowseMedia,
     MediaClass,
+    MediaPlayerEnqueue,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
+    MediaPlayerServiceArgument,
     MediaPlayerState,
     MediaType,
     RepeatMode,
     async_process_play_media_url,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import uuid as uuid_util
@@ -48,6 +50,13 @@ MUSIC_PLAYER_BASE_SUPPORT = (
     | MediaPlayerEntityFeature.GROUPING
     | MediaPlayerEntityFeature.PLAY_MEDIA
 )
+
+
+ENQUEUE_MODES = {
+    MediaPlayerEnqueue.ADD: "add_to_queue",
+    MediaPlayerEnqueue.NEXT: "play_next",
+    MediaPlayerEnqueue.PLAY: "play_now",
+}
 
 
 async def async_setup_entry(
@@ -305,6 +314,17 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         self, media_type: MediaType | str, media_id: str, **kwargs: Any
     ) -> None:
         """Play media."""
+        enqueue: MediaPlayerEnqueue | None = None
+        if DeviceFeature.PLAY_QUEUE in self.coordinator.musiccast.features:
+            enqueue = kwargs.get(MediaPlayerServiceArgument.ENQUEUE)
+        if enqueue in (
+            MediaPlayerEnqueue.ADD,
+            MediaPlayerEnqueue.NEXT,
+        ) and not media_id.startswith("list:"):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="enqueue_not_supported"
+            )
+
         if media_source.is_media_source_id(media_id):
             play_item = await media_source.async_resolve_media(
                 self.hass, media_id, self.entity_id
@@ -319,9 +339,17 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
 
             if parts[0] == "list":
                 try:
-                    await MusicCastMediaContent.play_list_entry(
-                        self.coordinator.musiccast, self._zone_id, media_id
-                    )
+                    if enqueue in ENQUEUE_MODES:
+                        await MusicCastMediaContent.enqueue_list_entry(
+                            self.coordinator.musiccast,
+                            self._zone_id,
+                            media_id,
+                            ENQUEUE_MODES[enqueue],
+                        )
+                    else:
+                        await MusicCastMediaContent.play_list_entry(
+                            self.coordinator.musiccast, self._zone_id, media_id
+                        )
                 except ValueError as err:
                     raise HomeAssistantError(
                         translation_domain=DOMAIN,
@@ -348,6 +376,11 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         raise HomeAssistantError(
             "Only presets, media from media browser and http URLs are supported"
         )
+
+    @override
+    async def async_clear_playlist(self) -> None:
+        """Clear the play queue of the device."""
+        await self.coordinator.musiccast.clear_play_queue()
 
     @override
     async def async_browse_media(self, media_content_type=None, media_content_id=None):
@@ -507,6 +540,11 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
 
         if self.state != MediaPlayerState.OFF:
             supported_features |= MediaPlayerEntityFeature.BROWSE_MEDIA
+            if DeviceFeature.PLAY_QUEUE in self.coordinator.musiccast.features:
+                supported_features |= (
+                    MediaPlayerEntityFeature.MEDIA_ENQUEUE
+                    | MediaPlayerEntityFeature.CLEAR_PLAYLIST
+                )
 
         return supported_features
 
