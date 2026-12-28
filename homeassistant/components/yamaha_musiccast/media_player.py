@@ -5,7 +5,7 @@ import logging
 from typing import Any, override
 
 from aiomusiccast import MusicCastGroupException, MusicCastMediaContent
-from aiomusiccast.features import ZoneFeature
+from aiomusiccast.features import DeviceFeature, ZoneFeature
 
 from homeassistant.components import media_source
 from homeassistant.components.media_player import (
@@ -139,6 +139,13 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         return self.source_id == "tuner"
 
     @property
+    def _is_cd(self) -> bool:
+        return (
+            self.source_id == "cd"
+            and DeviceFeature.CD in self.coordinator.musiccast.features
+        )
+
+    @property
     @override
     def media_content_id(self):
         """Return the content ID of current playing media."""
@@ -152,6 +159,10 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
             if self._is_netusb and self.coordinator.data.netusb_playback == "pause":
                 return MediaPlayerState.PAUSED
             if self._is_netusb and self.coordinator.data.netusb_playback == "stop":
+                return MediaPlayerState.IDLE
+            if self._is_cd and self.coordinator.data.cd_playback == "pause":
+                return MediaPlayerState.PAUSED
+            if self._is_cd and self.coordinator.data.cd_playback == "stop":
                 return MediaPlayerState.IDLE
             return MediaPlayerState.PLAYING
         return MediaPlayerState.OFF
@@ -265,9 +276,11 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         """Send play command."""
         if self._is_netusb:
             await self.coordinator.musiccast.netusb_play()
+        elif self._is_cd:
+            await self.coordinator.musiccast.cd_play()
         else:
             raise HomeAssistantError(
-                "Service play is not supported for non NetUSB sources."
+                "Service play is not supported for non NetUSB or CD sources."
             )
 
     @override
@@ -275,9 +288,11 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         """Send pause command."""
         if self._is_netusb:
             await self.coordinator.musiccast.netusb_pause()
+        elif self._is_cd:
+            await self.coordinator.musiccast.cd_pause()
         else:
             raise HomeAssistantError(
-                "Service pause is not supported for non NetUSB sources."
+                "Service pause is not supported for non NetUSB or CD sources."
             )
 
     @override
@@ -285,9 +300,11 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         """Send stop command."""
         if self._is_netusb:
             await self.coordinator.musiccast.netusb_stop()
+        elif self._is_cd:
+            await self.coordinator.musiccast.cd_stop()
         else:
             raise HomeAssistantError(
-                "Service stop is not supported for non NetUSB sources."
+                "Service stop is not supported for non NetUSB or CD sources."
             )
 
     @override
@@ -441,6 +458,8 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
             return self.coordinator.data.netusb_track
         if self._is_tuner:
             return self.coordinator.musiccast.tuner_media_title
+        if self._is_cd:
+            return self.coordinator.data.cd_track
 
         return None
 
@@ -452,6 +471,8 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
             return self.coordinator.data.netusb_artist
         if self._is_tuner:
             return self.coordinator.musiccast.tuner_media_artist
+        if self._is_cd:
+            return self.coordinator.data.cd_artist
 
         return None
 
@@ -459,7 +480,18 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
     @override
     def media_album_name(self):
         """Return the album of current playing media (Music track only)."""
-        return self.coordinator.data.netusb_album if self._is_netusb else None
+        if self._is_netusb:
+            return self.coordinator.data.netusb_album
+        if self._is_cd:
+            return self.coordinator.data.cd_album
+
+        return None
+
+    @property
+    @override
+    def media_track(self) -> int | None:
+        """Return the track number of current playing media (Music track only)."""
+        return self.coordinator.data.cd_track_number if self._is_cd else None
 
     @property
     @override
@@ -490,11 +522,11 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         if ZoneFeature.MUTE in zone.features:
             supported_features |= MediaPlayerEntityFeature.VOLUME_MUTE
 
-        if self._is_netusb or self._is_tuner:
+        if self._is_netusb or self._is_tuner or self._is_cd:
             supported_features |= MediaPlayerEntityFeature.PREVIOUS_TRACK
             supported_features |= MediaPlayerEntityFeature.NEXT_TRACK
 
-        if self._is_netusb:
+        if self._is_netusb or self._is_cd:
             supported_features |= MediaPlayerEntityFeature.PAUSE
             supported_features |= MediaPlayerEntityFeature.PLAY
             supported_features |= MediaPlayerEntityFeature.STOP
@@ -511,10 +543,12 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
             await self.coordinator.musiccast.netusb_previous_track()
         elif self._is_tuner:
             await self.coordinator.musiccast.tuner_previous_station()
+        elif self._is_cd:
+            await self.coordinator.musiccast.cd_previous_track()
         else:
             raise HomeAssistantError(
-                "Service previous track is not supported for non NetUSB or Tuner"
-                " sources."
+                "Service previous track is not supported for non NetUSB, Tuner or"
+                " CD sources."
             )
 
     @override
@@ -524,9 +558,12 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
             await self.coordinator.musiccast.netusb_next_track()
         elif self._is_tuner:
             await self.coordinator.musiccast.tuner_next_station()
+        elif self._is_cd:
+            await self.coordinator.musiccast.cd_next_track()
         else:
             raise HomeAssistantError(
-                "Service next track is not supported for non NetUSB or Tuner sources."
+                "Service next track is not supported for non NetUSB, Tuner or CD"
+                " sources."
             )
 
     @override
@@ -571,6 +608,8 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         """Duration of current playing media in seconds."""
         if self._is_netusb:
             return self.coordinator.data.netusb_total_time
+        if self._is_cd:
+            return self.coordinator.data.cd_total_time
 
         return None
 
@@ -580,6 +619,8 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         """Position of current playing media in seconds."""
         if self._is_netusb:
             return self.coordinator.data.netusb_play_time
+        if self._is_cd:
+            return self.coordinator.data.cd_play_time
 
         return None
 
@@ -592,6 +633,8 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         """
         if self._is_netusb:
             return self.coordinator.data.netusb_play_time_updated
+        if self._is_cd:
+            return self.coordinator.data.cd_play_time_updated
 
         return None
 

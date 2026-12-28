@@ -1,7 +1,9 @@
 """Test the MusicCast media player: browsing and playing media."""
 
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
+from aiomusiccast.features import DeviceFeature
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, snapshot_platform
 from pytest_homeassistant.typing import WebSocketGenerator
@@ -12,6 +14,7 @@ from homeassistant.components.media_player import (
     MediaClass,
     MediaPlayerService,
     MediaPlayerServiceArgument,
+    MediaPlayerState,
     MediaType,
 )
 from homeassistant.components.yamaha_musiccast.const import DEFAULT_ZONE, DOMAIN
@@ -430,3 +433,75 @@ async def test_play_unsupported_media(
     mock_musiccast_device.play_list_media.assert_not_awaited()
     mock_musiccast_device.recall_netusb_preset.assert_not_awaited()
     mock_musiccast_device.play_url_media.assert_not_awaited()
+
+
+@pytest.fixture
+def cd_playback() -> str:
+    """Playback state of the CD."""
+    return "play"
+
+
+@pytest.fixture
+def cd_input(mock_musiccast_device: MagicMock, cd_playback: str) -> None:
+    """Let the main zone play a CD."""
+    mock_musiccast_device.features |= DeviceFeature.CD
+    data = mock_musiccast_device.data
+    data.zones[DEFAULT_ZONE].input_list = ["net_radio", "cd"]
+    data.zones[DEFAULT_ZONE].input = "cd"
+    data.input_names["cd"] = "CD"
+    data.cd_playback = cd_playback
+    data.cd_artist = "CD artist"
+    data.cd_album = "CD album"
+    data.cd_track = "CD track"
+    data.cd_track_number = 3
+    data.cd_play_time = 42
+    data.cd_play_time_updated = datetime(2026, 1, 1, tzinfo=UTC)
+    data.cd_total_time = 200
+
+
+@pytest.mark.usefixtures("cd_input")
+async def test_cd_state(
+    hass: HomeAssistant, entity_id: str, snapshot: SnapshotAssertion
+) -> None:
+    """Test the state and attributes while a CD plays."""
+    assert hass.states.get(entity_id) == snapshot
+
+
+@pytest.mark.usefixtures("cd_input")
+@pytest.mark.parametrize(
+    ("cd_playback", "state"),
+    [("pause", MediaPlayerState.PAUSED), ("stop", MediaPlayerState.IDLE)],
+)
+async def test_cd_not_playing(
+    hass: HomeAssistant, entity_id: str, state: MediaPlayerState
+) -> None:
+    """Test the state while the CD is paused or stopped."""
+    player = hass.states.get(entity_id)
+    assert player is not None
+    assert player.state == state
+
+
+@pytest.mark.usefixtures("cd_input")
+@pytest.mark.parametrize(
+    ("service", "method"),
+    [
+        (MediaPlayerService.MEDIA_PLAY, "cd_play"),
+        (MediaPlayerService.MEDIA_PAUSE, "cd_pause"),
+        (MediaPlayerService.MEDIA_STOP, "cd_stop"),
+        (MediaPlayerService.MEDIA_PREVIOUS_TRACK, "cd_previous_track"),
+        (MediaPlayerService.MEDIA_NEXT_TRACK, "cd_next_track"),
+    ],
+)
+async def test_cd_controls(
+    hass: HomeAssistant,
+    entity_id: str,
+    mock_musiccast_device: MagicMock,
+    service: MediaPlayerService,
+    method: str,
+) -> None:
+    """Test controlling the CD."""
+    await hass.services.async_call(
+        MEDIA_PLAYER_DOMAIN, service, {TargetKey.ENTITY_ID: entity_id}, blocking=True
+    )
+
+    getattr(mock_musiccast_device, method).assert_awaited_once_with()

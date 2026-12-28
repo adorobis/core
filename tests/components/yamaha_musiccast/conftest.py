@@ -187,6 +187,11 @@ def mock_musiccast_device() -> Generator[MagicMock]:
     device.device = MagicMock()
     device.device.enable_polling = AsyncMock()
     device.media_image_url = "http://127.0.0.1/artwork.jpg"
+    device.cd_play = AsyncMock()
+    device.cd_pause = AsyncMock()
+    device.cd_stop = AsyncMock()
+    device.cd_previous_track = AsyncMock()
+    device.cd_next_track = AsyncMock()
     device.turn_on = AsyncMock()
     device.play_list_media = AsyncMock()
     device.recall_netusb_preset = AsyncMock()
