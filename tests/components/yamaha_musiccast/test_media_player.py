@@ -382,7 +382,70 @@ async def test_play_url(
     await _play(hass, entity_id, content_id)
 
     mock_musiccast_device.play_url_media.assert_awaited_once_with(
-        DEFAULT_ZONE, url, "HomeAssistant"
+        DEFAULT_ZONE,
+        url,
+        "HomeAssistant",
+        None,
+        artist=None,
+        album=None,
+        image_url=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("extra", "title", "metadata"),
+    [
+        pytest.param(
+            {
+                "title": "Title",
+                "thumb": "/local/cover.jpg",
+                "metadata": {
+                    "title": "Other title",
+                    "artist": "Artist",
+                    "albumName": "Album",
+                },
+            },
+            "Title",
+            {
+                "artist": "Artist",
+                "album": "Album",
+                "image_url": "http://example.local:8123/local/cover.jpg",
+            },
+            id="all",
+        ),
+        pytest.param(
+            {"metadata": {"title": "Metadata title"}},
+            "Metadata title",
+            {"artist": None, "album": None, "image_url": None},
+            id="title_in_metadata",
+        ),
+    ],
+)
+async def test_play_url_with_metadata(
+    hass: HomeAssistant,
+    entity_id: str,
+    mock_musiccast_device: MagicMock,
+    extra: dict[str, str | dict[str, str]],
+    title: str,
+    metadata: dict[str, str | None],
+) -> None:
+    """Test the metadata of a URL is passed to the device."""
+    await hass.config.async_update(internal_url="http://example.local:8123")
+
+    await hass.services.async_call(
+        MEDIA_PLAYER_DOMAIN,
+        MediaPlayerService.PLAY_MEDIA,
+        {
+            TargetKey.ENTITY_ID: entity_id,
+            MediaPlayerServiceArgument.MEDIA_CONTENT_ID: "https://example.com/a.mp3",
+            MediaPlayerServiceArgument.MEDIA_CONTENT_TYPE: MediaType.MUSIC,
+            MediaPlayerServiceArgument.EXTRA: extra,
+        },
+        blocking=True,
+    )
+
+    mock_musiccast_device.play_url_media.assert_awaited_once_with(
+        DEFAULT_ZONE, "https://example.com/a.mp3", title, None, **metadata
     )
 
 
@@ -394,10 +457,11 @@ async def test_play_media_source(
     await _play(hass, entity_id, "media-source://media_source/local/test.mp3")
 
     mock_musiccast_device.play_url_media.assert_awaited_once()
-    zone, url, title = mock_musiccast_device.play_url_media.await_args.args
+    zone, url, title, mime_type = mock_musiccast_device.play_url_media.await_args.args
     assert zone == DEFAULT_ZONE
     assert url.startswith("http://example.local:8123/media/local/test.mp3?authSig=")
     assert title == "HomeAssistant"
+    assert mime_type == "audio/mpeg"
 
 
 @pytest.mark.parametrize("zone_power", ["standby"])

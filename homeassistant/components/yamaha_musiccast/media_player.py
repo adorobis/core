@@ -14,6 +14,7 @@ from homeassistant.components.media_player import (
     MediaClass,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
+    MediaPlayerServiceArgument,
     MediaPlayerState,
     MediaType,
     RepeatMode,
@@ -305,11 +306,13 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         self, media_type: MediaType | str, media_id: str, **kwargs: Any
     ) -> None:
         """Play media."""
+        mime_type: str | None = None
         if media_source.is_media_source_id(media_id):
             play_item = await media_source.async_resolve_media(
                 self.hass, media_id, self.entity_id
             )
             media_id = play_item.url
+            mime_type = play_item.mime_type
 
         if self.state == MediaPlayerState.OFF:
             await self.async_turn_on()
@@ -334,8 +337,19 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
             if parts[0] in ("http", "https") or media_id.startswith("/"):
                 media_id = async_process_play_media_url(self.hass, media_id)
 
+                extra = kwargs.get(MediaPlayerServiceArgument.EXTRA) or {}
+                metadata = extra.get("metadata") or {}
+                if image_url := extra.get("thumb"):
+                    image_url = async_process_play_media_url(self.hass, image_url)
+
                 await self.coordinator.musiccast.play_url_media(
-                    self._zone_id, media_id, "HomeAssistant"
+                    self._zone_id,
+                    media_id,
+                    extra.get("title") or metadata.get("title") or "HomeAssistant",
+                    mime_type,
+                    artist=metadata.get("artist"),
+                    album=metadata.get("albumName"),
+                    image_url=image_url,
                 )
                 return
 
