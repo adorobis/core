@@ -10,14 +10,15 @@ from syrupy.assertion import SnapshotAssertion
 from homeassistant.components.media_player import (
     DOMAIN as MEDIA_PLAYER_DOMAIN,
     MediaClass,
+    MediaPlayerEntityFeature,
     MediaPlayerService,
     MediaPlayerServiceArgument,
     MediaType,
 )
 from homeassistant.components.yamaha_musiccast.const import DEFAULT_ZONE, DOMAIN
-from homeassistant.const import Platform, TargetKey
+from homeassistant.const import EntityStateAttribute, Platform, TargetKey
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceNotSupported
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
@@ -430,3 +431,54 @@ async def test_play_unsupported_media(
     mock_musiccast_device.play_list_media.assert_not_awaited()
     mock_musiccast_device.recall_netusb_preset.assert_not_awaited()
     mock_musiccast_device.play_url_media.assert_not_awaited()
+
+
+@pytest.fixture
+def seekable_track(mock_musiccast_device: MagicMock) -> None:
+    """Let the device play a track that allows seeking."""
+    mock_musiccast_device.netusb_seekable = True
+
+
+async def _seek(hass: HomeAssistant, entity_id: str) -> None:
+    """Seek to 42 seconds through the media player service."""
+    await hass.services.async_call(
+        MEDIA_PLAYER_DOMAIN,
+        MediaPlayerService.MEDIA_SEEK,
+        {
+            TargetKey.ENTITY_ID: entity_id,
+            MediaPlayerServiceArgument.SEEK_POSITION: 42,
+        },
+        blocking=True,
+    )
+
+
+@pytest.mark.usefixtures("seekable_track")
+async def test_seek(
+    hass: HomeAssistant, entity_id: str, mock_musiccast_device: MagicMock
+) -> None:
+    """Test seeking in a track that allows it."""
+    await _seek(hass, entity_id)
+
+    mock_musiccast_device.netusb_seek.assert_awaited_once_with(42)
+
+
+async def test_seek_not_supported(
+    hass: HomeAssistant, entity_id: str, mock_musiccast_device: MagicMock
+) -> None:
+    """Test seeking isn't offered for a track that doesn't allow it."""
+    with pytest.raises(ServiceNotSupported):
+        await _seek(hass, entity_id)
+
+    mock_musiccast_device.netusb_seek.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("seekable_track")
+@pytest.mark.parametrize("zone_power", ["standby"])
+async def test_seek_turned_off(hass: HomeAssistant, entity_id: str) -> None:
+    """Test a zone that is off doesn't offer seeking in the last track."""
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert not (
+        state.attributes[EntityStateAttribute.SUPPORTED_FEATURES]
+        & MediaPlayerEntityFeature.SEEK
+    )

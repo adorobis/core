@@ -291,6 +291,12 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
             )
 
     @override
+    async def async_media_seek(self, position: float) -> None:
+        """Seek in the current track."""
+        await self.coordinator.musiccast.netusb_seek(position)
+        self.async_write_ha_state()
+
+    @override
     async def async_set_shuffle(self, shuffle: bool) -> None:
         """Enable/disable shuffle mode."""
         if self._is_netusb:
@@ -498,6 +504,11 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
             supported_features |= MediaPlayerEntityFeature.PAUSE
             supported_features |= MediaPlayerEntityFeature.PLAY
             supported_features |= MediaPlayerEntityFeature.STOP
+            if (
+                self.state != MediaPlayerState.OFF
+                and self.coordinator.musiccast.netusb_seekable
+            ):
+                supported_features |= MediaPlayerEntityFeature.SEEK
 
         if self.state != MediaPlayerState.OFF:
             supported_features |= MediaPlayerEntityFeature.BROWSE_MEDIA
