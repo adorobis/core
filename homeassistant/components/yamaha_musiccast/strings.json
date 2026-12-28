@@ -165,5 +165,13 @@
         }
       }
     }
+  },
+  "exceptions": {
+    "device_list_browse_failed": {
+      "message": "Browsing {media_content_id} failed."
+    },
+    "device_list_entry_not_playable": {
+      "message": "{media_content_id} can't be played."
+    }
   }
 }

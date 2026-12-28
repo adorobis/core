@@ -4,7 +4,11 @@ import contextlib
 import logging
 from typing import Any, override
 
-from aiomusiccast import MusicCastGroupException, MusicCastMediaContent
+from aiomusiccast import (
+    MusicCastException,
+    MusicCastGroupException,
+    MusicCastMediaContent,
+)
 from aiomusiccast.features import ZoneFeature
 
 from homeassistant.components import media_source
@@ -36,6 +40,12 @@ from .const import (
     NULL_GROUP,
 )
 from .coordinator import MusicCastConfigEntry
+from .device_lists import (
+    DeviceList,
+    async_browse_device_list,
+    async_play_device_list,
+    get_device_lists,
+)
 from .entity import MusicCastDeviceEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -331,6 +341,19 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
                 )
                 return
 
+            if parts[0] in DeviceList:
+                try:
+                    await async_play_device_list(
+                        self.coordinator.musiccast, self._zone_id, media_id
+                    )
+                except ValueError as err:
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="device_list_entry_not_playable",
+                        translation_placeholders={"media_content_id": media_id},
+                    ) from err
+                return
+
             if parts[0] in ("http", "https") or media_id.startswith("/"):
                 media_id = async_process_play_media_url(self.hass, media_id)
 
@@ -362,6 +385,18 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
 
         if media_content_id:
             media_content_path = media_content_id.split(":")
+            if media_content_path[0] in DeviceList:
+                try:
+                    return await async_browse_device_list(
+                        self.coordinator.musiccast, media_content_id
+                    )
+                except (MusicCastException, ValueError, IndexError) as err:
+                    raise BrowseError(
+                        translation_domain=DOMAIN,
+                        translation_key="device_list_browse_failed",
+                        translation_placeholders={"media_content_id": media_content_id},
+                    ) from err
+
             media_content_provider = await MusicCastMediaContent.browse_media(
                 self.coordinator.musiccast, self._zone_id, media_content_path, 24
             )
@@ -392,6 +427,7 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         ]
 
         if add_media_source:
+            children.extend(get_device_lists(self.coordinator.musiccast, self._zone_id))
             for child in children:
                 if child.can_expand and not child.thumbnail:
                     child.thumbnail = f"/api/brands/integration/{DOMAIN}/logo.png"
