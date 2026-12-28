@@ -22,9 +22,11 @@ from homeassistant.const import CONF_HOST
 TEST_DEVICE_ID = "1234567890"
 TEST_ZONE = "zone2"
 
-# Attribute bits of a netusb list entry: b[1] can be selected, b[2] can be played.
+# Attribute bits of a netusb list entry: b[1] can be selected, b[2] can be played,
+# b[3] can be searched with.
 FOLDER = 0b10
 TRACK = 0b100
+SEARCH = 0b1000
 
 # The Net Radio menu of the mocked device: name and entries of each folder.
 STATIONS = [f"Station {i}" for i in range(30)]
@@ -35,17 +37,29 @@ NET_RADIO_MENU: dict[str, tuple[str, list[tuple[str, int]]]] = {
     "1.0": ("Poland", [("Radio 357", TRACK)]),
 }
 
+# The menu of a streaming service; "s" is the list of search results.
+TIDAL_MENU: dict[str, tuple[str, list[tuple[str, int]]]] = {
+    "": ("TIDAL", [("My Music", FOLDER), ("Search", SEARCH)]),
+    "0": ("My Music", [("Albums", FOLDER)]),
+    "s": (
+        "Search Results",
+        [("Artists", 0), ("Artist", FOLDER), ("Tracks", 0), ("Song", TRACK)],
+    ),
+}
+MENUS = {"net_radio": NET_RADIO_MENU, "tidal": TIDAL_MENU}
+
 
 class NetUsbMenu:
     """The netusb list of a device: one cursor, moved by every request.
 
-    Implements getListInfo (8 entries per page), select and return like the
-    device does, for the Net Radio input.
+    Implements getListInfo (8 entries per page), select, search and return
+    like the device does.
     """
 
     def __init__(self) -> None:
         """Start at the root menu."""
         self.path: list[str] = []
+        self.source = "net_radio"
 
     @property
     def _key(self) -> str:
@@ -53,8 +67,8 @@ class NetUsbMenu:
 
     async def get_list_info(self, source: str, start_index: int) -> dict:
         """Return a page of the list the cursor is on."""
-        assert source == "net_radio"
-        name, entries = NET_RADIO_MENU[self._key]
+        self.source = source
+        name, entries = MENUS[source][self._key]
         return {
             "response_code": 0,
             "input": source,
@@ -74,10 +88,17 @@ class NetUsbMenu:
 
     async def select_list_item(self, item: str | int, zone_id: str) -> None:
         """Open a folder of the current list."""
-        _, entries = NET_RADIO_MENU[self._key]
+        _, entries = MENUS[self.source][self._key]
         index = int(item)
         if entries[index][1] & FOLDER:
             self.path.append(str(index))
+
+    async def search_list_item(self, search_string: str, item: int) -> dict:
+        """Open the search results with an entry that can be searched with."""
+        _, entries = MENUS[self.source][self._key]
+        assert entries[item][1] & SEARCH
+        self.path.append("s")
+        return {"response_code": 0}
 
     async def return_in_list(self, zone_id: str) -> None:
         """Go back to the parent list."""
@@ -195,6 +216,7 @@ def mock_musiccast_device() -> Generator[MagicMock]:
     menu = NetUsbMenu()
     device.get_list_info = AsyncMock(side_effect=menu.get_list_info)
     device.select_list_item = AsyncMock(side_effect=menu.select_list_item)
+    device.search_list_item = AsyncMock(side_effect=menu.search_list_item)
     device.return_in_list = AsyncMock(side_effect=menu.return_in_list)
     device.list_menu = menu
 

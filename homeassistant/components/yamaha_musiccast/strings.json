@@ -169,6 +169,12 @@
   "exceptions": {
     "list_entry_not_playable": {
       "message": "The media library entry {media_content_id} can't be played."
+    },
+    "search_failed": {
+      "message": "Searching {source} failed."
+    },
+    "search_not_supported": {
+      "message": "{source} doesn't support searching."
     }
   }
 }

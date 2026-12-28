@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
+from aiomusiccast import MusicCastConnectionException
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, snapshot_platform
 from pytest_homeassistant.typing import WebSocketGenerator
@@ -13,6 +14,7 @@ from homeassistant.components.media_player import (
     MediaPlayerService,
     MediaPlayerServiceArgument,
     MediaType,
+    SearchMedia,
 )
 from homeassistant.components.yamaha_musiccast.const import DEFAULT_ZONE, DOMAIN
 from homeassistant.const import Platform, TargetKey
@@ -466,3 +468,172 @@ async def test_play_unsupported_media(
     mock_musiccast_device.play_list_media.assert_not_awaited()
     mock_musiccast_device.recall_netusb_preset.assert_not_awaited()
     mock_musiccast_device.play_url_media.assert_not_awaited()
+
+
+@pytest.fixture
+def tidal(mock_musiccast_device: MagicMock) -> None:
+    """Add TIDAL, which can be searched, to the inputs of the main zone."""
+    data = mock_musiccast_device.data
+    data.zones[DEFAULT_ZONE].input_list = ["net_radio", "tidal", "bluetooth"]
+    data.input_names["tidal"] = "TIDAL"
+
+
+async def _search(
+    hass_ws_client: WebSocketGenerator, entity_id: str, **data: str | list[str]
+) -> dict:
+    """Search media through the websocket API and return the response."""
+    client = await hass_ws_client()
+    await client.send_json_auto_id(
+        {
+            "type": "media_player/search_media",
+            "entity_id": entity_id,
+            "search_query": "Something",
+            **data,
+        }
+    )
+    return await client.receive_json()
+
+
+@pytest.mark.usefixtures("tidal")
+@pytest.mark.parametrize(
+    "content_id",
+    [
+        pytest.param("input:tidal", id="input"),
+        pytest.param("list:tidal:1:<>0:0", id="folder"),
+    ],
+)
+async def test_search_and_play(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    entity_id: str,
+    mock_musiccast_device: MagicMock,
+    content_id: str,
+) -> None:
+    """Test searching the input being browsed and playing a result."""
+    response = await _search(
+        hass_ws_client,
+        entity_id,
+        media_content_id=content_id,
+        media_content_type=MediaType.MUSIC,
+    )
+
+    assert response["success"]
+    mock_musiccast_device.search_list_item.assert_awaited_once_with("Something", 1)
+    results = response["result"]["result"]
+    assert [
+        (item["title"], item["media_class"], item["can_play"], item["can_expand"])
+        for item in results
+    ] == [
+        ("Artist", MediaClass.DIRECTORY, False, True),
+        ("Song", MediaClass.TRACK, True, False),
+    ]
+
+    await _play(hass, entity_id, results[1]["media_content_id"])
+
+    mock_musiccast_device.play_list_media.assert_awaited_once_with(3, DEFAULT_ZONE)
+
+
+@pytest.mark.usefixtures("tidal")
+async def test_search_current_source_with_filter(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    entity_id: str,
+    mock_musiccast_device: MagicMock,
+) -> None:
+    """Test the current source is searched when nothing is being browsed."""
+    mock_musiccast_device.data.zones[DEFAULT_ZONE].input = "tidal"
+
+    response = await _search(
+        hass_ws_client, entity_id, media_filter_classes=[MediaClass.TRACK]
+    )
+
+    assert response["success"]
+    assert [item["title"] for item in response["result"]["result"]] == ["Song"]
+
+
+@pytest.mark.usefixtures("tidal")
+@pytest.mark.parametrize(
+    ("content_id", "can_search"),
+    [
+        pytest.param("input:tidal", True, id="service"),
+        pytest.param("input:net_radio", False, id="radio"),
+    ],
+)
+async def test_browse_media_can_search(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    entity_id: str,
+    content_id: str,
+    can_search: bool,
+) -> None:
+    """Test the root of an input tells whether it can be searched."""
+    response = await _browse(hass_ws_client, entity_id, content_id)
+
+    assert response["success"]
+    assert response["result"]["can_search"] is can_search
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        pytest.param("net_radio", "NET RADIO", id="no_search_entry"),
+        pytest.param("bluetooth", "Bluetooth", id="not_browsable"),
+    ],
+)
+async def test_search_not_supported(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    entity_id: str,
+    mock_musiccast_device: MagicMock,
+    source: str,
+    name: str,
+) -> None:
+    """Test inputs without a search are refused."""
+    mock_musiccast_device.data.zones[DEFAULT_ZONE].input = source
+
+    response = await _search(hass_ws_client, entity_id)
+
+    assert not response["success"]
+    assert response["error"]["message"] == f"{name} doesn't support searching"
+
+
+@pytest.mark.usefixtures("tidal")
+async def test_search_connection_error(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    entity_id: str,
+    mock_musiccast_device: MagicMock,
+) -> None:
+    """Test a search the device doesn't answer."""
+    mock_musiccast_device.search_list_item.side_effect = MusicCastConnectionException
+
+    response = await _search(
+        hass_ws_client,
+        entity_id,
+        media_content_id="input:tidal",
+        media_content_type=MediaType.MUSIC,
+    )
+
+    assert not response["success"]
+    assert response["error"]["message"] == "Searching TIDAL failed"
+
+
+@pytest.mark.usefixtures("media_dir")
+async def test_search_media_source(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, entity_id: str
+) -> None:
+    """Test media sources are searched by the media source integration."""
+    with patch(
+        "homeassistant.components.yamaha_musiccast.media_player"
+        ".media_source.async_search_media",
+        return_value=SearchMedia(result=[]),
+    ) as mock_search:
+        response = await _search(
+            hass_ws_client,
+            entity_id,
+            media_content_id="media-source://media_source/local/.",
+            media_content_type=MediaType.MUSIC,
+        )
+
+    assert response["success"]
+    mock_search.assert_awaited_once()

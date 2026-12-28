@@ -4,7 +4,11 @@ import contextlib
 import logging
 from typing import Any, override
 
-from aiomusiccast import MusicCastGroupException, MusicCastMediaContent
+from aiomusiccast import (
+    MusicCastException,
+    MusicCastGroupException,
+    MusicCastMediaContent,
+)
 from aiomusiccast.features import ZoneFeature
 
 from homeassistant.components import media_source
@@ -17,6 +21,9 @@ from homeassistant.components.media_player import (
     MediaPlayerState,
     MediaType,
     RepeatMode,
+    SearchError,
+    SearchMedia,
+    SearchMediaQuery,
     async_process_play_media_url,
 )
 from homeassistant.core import HomeAssistant, callback
@@ -48,6 +55,22 @@ MUSIC_PLAYER_BASE_SUPPORT = (
     | MediaPlayerEntityFeature.GROUPING
     | MediaPlayerEntityFeature.PLAY_MEDIA
 )
+
+
+BROWSE_PAGE_LENGTH = 24
+
+
+def _browse_item(item: MusicCastMediaContent) -> BrowseMedia:
+    """Return a media library entry of the device as a browse item."""
+    return BrowseMedia(
+        title=item.title or "",
+        media_class=MEDIA_CLASS_MAPPING[item.content_type or "directory"],
+        media_content_id=item.content_id or "",
+        media_content_type=MediaClass.TRACK if item.can_play else MediaClass.DIRECTORY,
+        can_play=item.can_play,
+        can_expand=item.can_browse,
+        thumbnail=item.thumbnail,
+    )
 
 
 async def async_setup_entry(
@@ -369,7 +392,10 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
         if media_content_id:
             media_content_path = media_content_id.split(":")
             media_content_provider = await MusicCastMediaContent.browse_media(
-                self.coordinator.musiccast, self._zone_id, media_content_path, 24
+                self.coordinator.musiccast,
+                self._zone_id,
+                media_content_path,
+                BROWSE_PAGE_LENGTH,
             )
             add_media_source = False
 
@@ -379,23 +405,7 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
             )
             add_media_source = True
 
-        def get_content_type(item):
-            if item.can_play:
-                return MediaClass.TRACK
-            return MediaClass.DIRECTORY
-
-        children = [
-            BrowseMedia(
-                title=child.title,
-                media_class=MEDIA_CLASS_MAPPING.get(child.content_type),
-                media_content_id=child.content_id,
-                media_content_type=get_content_type(child),
-                can_play=child.can_play,
-                can_expand=child.can_browse,
-                thumbnail=child.thumbnail,
-            )
-            for child in media_content_provider.children
-        ]
+        children = [_browse_item(child) for child in media_content_provider.children]
 
         if add_media_source:
             for child in children:
@@ -420,11 +430,67 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
             title=media_content_provider.title,
             media_class=MEDIA_CLASS_MAPPING.get(media_content_provider.content_type),
             media_content_id=media_content_provider.content_id,
-            media_content_type=get_content_type(media_content_provider),
+            media_content_type=(
+                MediaClass.TRACK
+                if media_content_provider.can_play
+                else MediaClass.DIRECTORY
+            ),
             can_play=False,
             can_expand=media_content_provider.can_browse,
+            can_search=any(
+                child.can_search for child in media_content_provider.children
+            ),
             children=children,
         )
+
+    @override
+    async def async_search_media(self, query: SearchMediaQuery) -> SearchMedia:
+        """Search the input being browsed, or the current one."""
+        content_id = query.media_content_id or ""
+        if media_source.is_media_source_id(content_id):
+            return await media_source.async_search_media(self.hass, content_id, query)
+
+        parts = content_id.split(":")
+        source = parts[1] if parts[0] in ("input", "list") else self.source_id
+        placeholders = {"source": self.source_mapping.get(source, source)}
+        if source not in MusicCastMediaContent.BROWSABLE_INPUTS:
+            raise SearchError(
+                translation_domain=DOMAIN,
+                translation_key="search_not_supported",
+                translation_placeholders=placeholders,
+            )
+        try:
+            found = await MusicCastMediaContent.search(
+                self.coordinator.musiccast,
+                self._zone_id,
+                f"input:{source}",
+                query.search_query,
+                BROWSE_PAGE_LENGTH,
+            )
+        except ValueError as err:
+            raise SearchError(
+                translation_domain=DOMAIN,
+                translation_key="search_not_supported",
+                translation_placeholders=placeholders,
+            ) from err
+        except MusicCastException as err:
+            raise SearchError(
+                translation_domain=DOMAIN,
+                translation_key="search_failed",
+                translation_placeholders=placeholders,
+            ) from err
+
+        # Entries that can neither be opened nor played are section headings.
+        items = [
+            _browse_item(item)
+            for item in found.children
+            if item.can_browse or item.can_play
+        ]
+        if query.media_filter_classes:
+            items = [
+                item for item in items if item.media_class in query.media_filter_classes
+            ]
+        return SearchMedia(result=items)
 
     @override
     async def async_select_sound_mode(self, sound_mode: str) -> None:
@@ -507,6 +573,7 @@ class MusicCastMediaPlayer(MusicCastDeviceEntity, MediaPlayerEntity):
 
         if self.state != MediaPlayerState.OFF:
             supported_features |= MediaPlayerEntityFeature.BROWSE_MEDIA
+            supported_features |= MediaPlayerEntityFeature.SEARCH_MEDIA
 
         return supported_features
 
